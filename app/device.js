@@ -75,6 +75,7 @@
     }
     function cancel() { finish({ message: 'Input change cancelled.', cancelled: true }); }
     sourceCancel = cancel;
+    tellWatcher('pause');
     sources(function (err, list) {
       if (finished) return;
       if (err) { finish(err); return; }
@@ -94,11 +95,34 @@
       } catch (error) { finish(failure(error)); }
     });
   }
-  function launchApp(id, done) {
+  /* Home watcher service (service/watcher.js). Best effort: the launcher works without it. */
+  function watcherId() { return selfId().split('.')[0] + '.HomeWatcher'; }
+  // Messages go through a service app control, which also starts the watcher if needed.
+  function tellWatcher(command, id) {
+    var app = api();
+    if (!app || typeof app.launchAppControl !== 'function' || !window.tizen.ApplicationControl) return;
+    try {
+      var data = [new tizen.ApplicationControlData('command', [command]), new tizen.ApplicationControlData('id', [id || ''])];
+      app.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service', null, null, null, data), watcherId(),
+        function () { /* delivered */ }, function () { /* not installed in this build */ });
+    } catch (err) { /* The watcher is optional. */ }
+  }
+  function startWatcher() { tellWatcher('start'); }
+  function open(id, done) {
     if (!api()) { unavailable(done); return; }
     var finish = bounded(done);
     try { api().launch(id, function () { finish(null); }, function (err) { finish(failure(err)); }); }
     catch (err) { finish(failure(err)); }
+  }
+  // Apps opened from CleanFrame are watched, so Home inside them returns to CleanFrame.
+  function launchApp(id, done) {
+    tellWatcher('watch', id);
+    open(id, done);
+  }
+  // Samsung screens opened on purpose: the watcher stands aside until CleanFrame is back.
+  function samsung(id, done) {
+    tellWatcher('pause');
+    open(id, done);
   }
   function launch(brand, done) {
     if (!IDS[brand]) { done({message: 'This app has no launch target.'}); return; }
@@ -113,8 +137,8 @@
       api().launchAppControl(control, 'org.tizen.art-app', function () { finish(null); }, function (err) { finish(failure(err)); });
     } catch (err) { finish(failure(err)); }
   }
-  function home(done) { launchApp('com.samsung.tv.csfs', done); }
-  function settings(done) { launchApp('com.samsung.tv.coba.setting', done); }
+  function home(done) { samsung('com.samsung.tv.csfs', done); }
+  function settings(done) { samsung('com.samsung.tv.coba.setting', done); }
   function apps(done) {
     if (!api()) { unavailable(done); return; }
     // Large installed catalogues can take longer than a launch response.
@@ -126,7 +150,7 @@
         list.forEach(function (a) {
           var primary = !!known[a.id], stream = STREAMING.indexOf(a.id) >= 0;
           var consumer = /^[A-Za-z0-9]{10}\.[A-Za-z0-9_-]+$/.test(a.id) || CONSUMER_SYSTEM.indexOf(a.id) >= 0;
-          if (a.id === self || INTERNAL.indexOf(a.id) >= 0 || seen[a.id] || !a.name || (!primary && !stream && (!a.show || !consumer))) return;
+          if (a.id === self || a.id.split('.')[0] === self.split('.')[0] || INTERNAL.indexOf(a.id) >= 0 || seen[a.id] || !a.name || (!primary && !stream && (!a.show || !consumer))) return;
           if (!primary && /(?:service|worker|preview|promotion|plugin|launcher|test|sdk|^ep[ -]|factory|daemon)/i.test(a.name + ' ' + a.id)) return;
           if (/-dummy$/.test(a.id) || a.id === 'com.samsung.tv.cobalt-yt') return;
           seen[a.id] = true;
@@ -137,5 +161,6 @@
       }, function (err) { finish(failure(err)); });
     } catch (err) { finish(failure(err)); }
   }
+  startWatcher();
   window.FrameDevice = { launch: launch, launchApp: launchApp, art: art, home: home, settings: settings, apps: apps, sources: sources, setSource: setSource, cancelSource: cancelSource };
 }());

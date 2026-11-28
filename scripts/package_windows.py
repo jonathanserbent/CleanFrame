@@ -8,7 +8,9 @@ Reads .local/signing-windows.json:
 """
 import json
 import os
+import re
 import subprocess
+import zipfile
 import sys
 from pathlib import Path
 
@@ -19,6 +21,17 @@ from local_config import ROOT, validate_identity  # noqa: E402
 TOOLS = Path(os.environ['USERPROFILE']) / '.tizen-extension-platform/server/sdktools'
 TZ = TOOLS / 'data/tools/tizen-core/tz.exe'
 PROFILES = TOOLS / 'sdk-data/profile/profiles.xml'
+
+
+def retarget_services(widget, package_id):
+    """Give bundled services (tizen:service) the same package as the overridden app identity."""
+    with zipfile.ZipFile(widget) as archive:
+        entries = [(info, archive.read(info.filename)) for info in archive.infolist()]
+    with zipfile.ZipFile(widget, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for info, data in entries:
+            if info.filename == 'config.xml':
+                data = re.sub(rb'(<tizen:service\b[^>]*\bid=")[A-Za-z0-9]{10}\.', b'\\g<1>' + package_id.encode() + b'.', data)
+            archive.writestr(info, data)
 
 
 def main():
@@ -33,6 +46,7 @@ def main():
         signed.unlink()
     # Public fonts only; paid Pangram binaries are never part of this build.
     write_widget_archive(unsigned, root=ROOT, include_private=False, identity=identity)
+    retarget_services(unsigned, identity['package_id'])
     result = subprocess.run([str(TZ), 'pack', '-t', 'wgt', '-s', settings['profile'], '-p', str(PROFILES),
                              '-b', str(unsigned), '-o', str(signed)], capture_output=True, text=True)
     if result.returncode or not signed.exists():

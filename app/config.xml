@@ -7,6 +7,12 @@
   <icon src="icon.png"/>
   <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
   <tizen:profile name="tv-samsung"/>
+  <!-- Home watcher: reopens CleanFrame when Samsung Home replaces it. No root or system settings. -->
+  <tizen:service id="nClrkHome1.HomeWatcher" on-boot="true" auto-restart="true">
+    <tizen:content src="service/watcher.js"/>
+    <tizen:name>HomeWatcher</tizen:name>
+  </tizen:service>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
   <tizen:privilege name="http://tizen.org/privilege/application.info"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
